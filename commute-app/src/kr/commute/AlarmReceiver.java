@@ -8,13 +8,16 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
 import java.util.Calendar;
 
 /** Fires on weekday mornings (and after reboot) to post the briefing notification. */
 public class AlarmReceiver extends BroadcastReceiver {
     private static final int FLAG_IMMUTABLE = 0x04000000; // PendingIntent.FLAG_IMMUTABLE, API 23 jar lacks it
-    private static final String CHANNEL = "briefing";
+    private static final String CHANNEL = "alarm"; // channel sound/importance are fixed once created, so new id
 
     @Override
     public void onReceive(final Context ctx, Intent intent) {
@@ -54,18 +57,31 @@ public class AlarmReceiver extends BroadcastReceiver {
                 PendingIntent.FLAG_UPDATE_CURRENT | FLAG_IMMUTABLE);
         if (p.getString("from", "").isEmpty()) { am.cancel(pi); return; }
         long at = nextTrigger(System.currentTimeMillis(), p.getInt("hour", 7), p.getInt("minute", 0));
-        // shortcut: inexact alarm, Doze can delay it by several minutes; switch to setAlarmClock if she needs it to the minute.
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        try { // exact, Doze-proof alarm (shows the alarm icon in the status bar)
+            PendingIntent show = PendingIntent.getActivity(ctx, 1, new Intent(ctx, MainActivity.class),
+                    PendingIntent.FLAG_UPDATE_CURRENT | FLAG_IMMUTABLE);
+            am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
+        } catch (SecurityException e) { // exact-alarm permission revoked: still fire, maybe a few minutes late
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        }
     }
 
     static void postBriefing(Context ctx, String text) {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        Notification.Builder b = new Notification.Builder(ctx);
+        Uri sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        AudioAttributes alarm = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build();
+        long[] buzz = {0, 800, 400, 800};
+        Notification.Builder b = new Notification.Builder(ctx)
+                .setSound(sound, alarm).setVibrate(buzz).setPriority(Notification.PRIORITY_MAX)
+                .setCategory(Notification.CATEGORY_ALARM);
         if (Build.VERSION.SDK_INT >= 26) {
             try { // NotificationChannel is API 26; we compile against API 23, so go through reflection.
                 Class<?> ch = Class.forName("android.app.NotificationChannel");
                 Object channel = ch.getConstructor(String.class, CharSequence.class, int.class)
-                        .newInstance(CHANNEL, "출근 브리핑", 3 /* IMPORTANCE_DEFAULT */);
+                        .newInstance(CHANNEL, "출근 알람", 4 /* IMPORTANCE_HIGH */);
+                ch.getMethod("setSound", Uri.class, AudioAttributes.class).invoke(channel, sound, alarm);
+                ch.getMethod("enableVibration", boolean.class).invoke(channel, true);
+                ch.getMethod("setVibrationPattern", long[].class).invoke(channel, (Object) buzz);
                 NotificationManager.class.getMethod("createNotificationChannel", ch).invoke(nm, channel);
                 Notification.Builder.class.getMethod("setChannelId", String.class).invoke(b, CHANNEL);
             } catch (Exception ignored) {
@@ -74,13 +90,15 @@ public class AlarmReceiver extends BroadcastReceiver {
         PendingIntent open = PendingIntent.getActivity(ctx, 0, new Intent(ctx, MainActivity.class),
                 PendingIntent.FLAG_UPDATE_CURRENT | FLAG_IMMUTABLE);
         String first = text.contains("\n") ? text.substring(0, text.indexOf('\n')) : text;
-        nm.notify(1, b.setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("오늘 출근 브리핑")
+        Notification n = b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle("⏰ 오늘 출근 브리핑")
                 .setContentText(first)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .build());
+                .build();
+        n.flags |= Notification.FLAG_INSISTENT; // keep ringing until she taps or swipes it
+        nm.notify(1, n);
     }
 
     public static void main(String[] a) {

@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
         key = field(col, "카카오 REST API 키 (선택 — 자동차 예상 시간용)", p.getString("kakaoKey", ""));
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         col.addView(button("저장", new View.OnClickListener() { public void onClick(View v) { save(); } }));
+        col.addView(button("알람 지금 울려 보기", new View.OnClickListener() { public void onClick(View v) { testAlarm(); } }));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(col);
@@ -109,6 +110,13 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() { public void run() { result.setText("⚠️ " + e.getMessage()); } });
                 }
             }
+        }).start();
+    }
+
+    private void testAlarm() {
+        toast("잠시 후 알람이 울려요. 알림을 누르거나 밀면 멈춰요");
+        new Thread(new Runnable() {
+            public void run() { AlarmReceiver.postBriefing(getApplicationContext(), Briefing.build(MainActivity.this)); }
         }).start();
     }
 
