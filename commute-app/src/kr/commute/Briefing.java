@@ -8,8 +8,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Builds the morning briefing text. Blocking: call off the main thread. */
@@ -35,7 +39,8 @@ public final class Briefing {
         double fLat = p.getFloat("fromLat", 0), fLng = p.getFloat("fromLng", 0);
         double tLat = p.getFloat("toLat", 0), tLng = p.getFloat("toLng", 0);
 
-        StringBuilder sb = new StringBuilder();
+        // traffic first: its first line is what the collapsed alarm notification shows
+        StringBuilder sb = new StringBuilder(traffic(p, fLat, fLng, tLat, tLng)).append("\n\n");
         try {
             JSONObject a = weather(fLat, fLng), b = weather(tLat, tLng);
             sb.append("🏠 출발 · ").append(from).append('\n').append(line(a)).append("\n\n");
@@ -44,8 +49,14 @@ public final class Briefing {
         } catch (Exception e) {
             sb.append("⚠️ 날씨를 불러오지 못했어요 (").append(e.getMessage()).append(")");
         }
-        sb.append("\n\n").append(traffic(p, fLat, fLng, tLat, tLng));
         return sb.toString();
+    }
+
+    public static void main(String[] a) {
+        if (!delayLine(62, 50).contains("12분 더")) throw new AssertionError();
+        if (!delayLine(40, 50).contains("10분 빨라")) throw new AssertionError();
+        if (!delayLine(52, 50).startsWith("평소와 비슷")) throw new AssertionError();
+        System.out.println("Delay OK");
     }
 
     private static JSONObject weather(double lat, double lng) throws Exception {
@@ -72,19 +83,70 @@ public final class Briefing {
     }
 
     private static String traffic(SharedPreferences p, double fLat, double fLng, double tLat, double tLng) {
-        if (p.getBoolean("transit", false)) return "🚇 출근길: '길찾기' 버튼을 누르면 카카오맵에서 실시간 대중교통 경로가 열려요.";
-        String key = p.getString("kakaoKey", "").trim();
-        if (key.isEmpty()) return "🚗 출근길: '길찾기' 버튼을 누르면 카카오맵에서 실시간 교통이 열려요.\n(카카오 키를 넣으면 예상 시간이 여기에 바로 보여요)";
+        String s = p.getBoolean("transit", false)
+                ? "🚇 출근길: '길찾기' 버튼을 누르면 카카오맵에서 실시간 대중교통 경로가 열려요."
+                : carTime(p.getString("kakaoKey", "").trim(), fLat, fLng, tLat, tLng);
+        String inc = incidents(p.getString("itsKey", "").trim(), fLat, fLng, tLat, tLng);
+        return inc.isEmpty() ? s : s + "\n" + inc;
+    }
+
+    /** Live drive time now vs. the usual time (same hour next week, from historical data) = today's delay. */
+    private static String carTime(String key, double fLat, double fLng, double tLat, double tLng) {
+        if (key.isEmpty()) return "🚗 출근길: '길찾기' 버튼을 누르면 카카오맵에서 실시간 교통이 열려요.\n(카카오 키를 넣으면 예상 시간과 지체 시간이 여기에 바로 보여요)";
+        String q = "origin=" + fLng + "," + fLat + "&destination=" + tLng + "," + tLat;
         try {
-            JSONObject r = new JSONObject(get("https://apis-navi.kakaomobility.com/v1/directions?origin="
-                    + fLng + "," + fLat + "&destination=" + tLng + "," + tLat, "KakaoAK " + key))
-                    .getJSONArray("routes").getJSONObject(0);
-            if (r.getInt("result_code") != 0) return "🚗 출근길: 경로를 찾지 못했어요 (" + r.optString("result_msg") + ")";
-            JSONObject s = r.getJSONObject("summary");
-            return String.format(Locale.KOREA, "🚗 출근길: 지금 출발하면 약 %d분 (%.1fkm)",
-                    Math.round(s.getInt("duration") / 60.0), s.getInt("distance") / 1000.0);
+            JSONObject now = route("https://apis-navi.kakaomobility.com/v1/directions?" + q, key);
+            int nowMin = (int) Math.round(now.getInt("duration") / 60.0);
+            String s = String.format(Locale.KOREA, "🚗 출근길: 지금 출발하면 약 %d분 (%.1fkm)", nowMin, now.getInt("distance") / 1000.0);
+            try {
+                SimpleDateFormat f = new SimpleDateFormat("yyyyMMddHHmm", Locale.KOREA);
+                f.setTimeZone(TimeZone.getTimeZone("Asia/Seoul"));
+                String nextWeek = f.format(new Date(System.currentTimeMillis() + 7L * 24 * 3600 * 1000));
+                int usualMin = (int) Math.round(route("https://apis-navi.kakaomobility.com/v1/future/directions?"
+                        + q + "&departure_time=" + nextWeek, key).getInt("duration") / 60.0);
+                s += "\n" + delayLine(nowMin, usualMin);
+            } catch (Exception ignored) { // usual time is a bonus; the live time above still stands
+            }
+            return s;
         } catch (Exception e) {
             return "🚗 출근길: 교통 정보를 불러오지 못했어요 (" + e.getMessage() + ")";
+        }
+    }
+
+    static String delayLine(int nowMin, int usualMin) {
+        int d = nowMin - usualMin;
+        if (d >= 5) return "⚠️ 평소(약 " + usualMin + "분)보다 " + d + "분 더 걸려요 — 일찍 나서세요";
+        if (d <= -5) return "😊 평소(약 " + usualMin + "분)보다 " + (-d) + "분 빨라요";
+        return "평소와 비슷해요 (평소 약 " + usualMin + "분)";
+    }
+
+    private static JSONObject route(String url, String key) throws Exception {
+        JSONObject r = new JSONObject(get(url, "KakaoAK " + key)).getJSONArray("routes").getJSONObject(0);
+        if (r.getInt("result_code") != 0) throw new Exception("경로 없음: " + r.optString("result_msg"));
+        return r.getJSONObject("summary");
+    }
+
+    /** Accidents / closures near the commute, from the national ITS open API (its.go.kr). */
+    private static String incidents(String key, double fLat, double fLng, double tLat, double tLng) {
+        if (key.isEmpty()) return "";
+        double m = 0.02; // ~2km margin around the start/end box
+        try {
+            JSONObject body = new JSONObject(get("https://openapi.its.go.kr:9443/eventInfo?apiKey=" + key
+                    + "&type=all&eventType=all&getType=json"
+                    + "&minX=" + (Math.min(fLng, tLng) - m) + "&maxX=" + (Math.max(fLng, tLng) + m)
+                    + "&minY=" + (Math.min(fLat, tLat) - m) + "&maxY=" + (Math.max(fLat, tLat) + m), null))
+                    .getJSONObject("body");
+            JSONArray items = body.optJSONArray("items");
+            if (items == null || items.length() == 0) return "✅ 경로 주변 사고·통제 없음";
+            StringBuilder sb = new StringBuilder("🚧 경로 주변 사고·통제 " + items.length() + "건");
+            for (int i = 0; i < Math.min(items.length(), 5); i++) {
+                JSONObject it = items.getJSONObject(i);
+                sb.append("\n · ").append(it.optString("roadName", "")).append(' ')
+                  .append(it.optString("eventType", "")).append(' ').append(it.optString("message", "").trim());
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "🚧 사고·통제 정보를 불러오지 못했어요 (" + e.getMessage() + ")";
         }
     }
 

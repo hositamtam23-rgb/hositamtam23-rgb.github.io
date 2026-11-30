@@ -20,7 +20,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     private TextView result;
-    private EditText from, to, time, key;
+    private EditText from, to, time, key, itsKey;
     private CheckBox transit;
 
     @Override
@@ -54,8 +54,10 @@ public class MainActivity extends Activity {
         transit.setText("대중교통으로 출근");
         transit.setChecked(p.getBoolean("transit", false));
         col.addView(transit);
-        key = field(col, "카카오 REST API 키 (선택 — 자동차 예상 시간용)", p.getString("kakaoKey", ""));
+        key = field(col, "카카오 REST API 키 (예상 시간·지체 시간용)", p.getString("kakaoKey", ""));
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        itsKey = field(col, "국가교통정보센터 API 키 (사고·통제 정보용)", p.getString("itsKey", ""));
+        itsKey.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         col.addView(button("저장", new View.OnClickListener() { public void onClick(View v) { save(); } }));
         col.addView(button("알람 지금 울려 보기", new View.OnClickListener() { public void onClick(View v) { testAlarm(); } }));
 
@@ -100,6 +102,7 @@ public class MainActivity extends Activity {
                             .putInt("hour", h).putInt("minute", m)
                             .putBoolean("transit", transit.isChecked())
                             .putString("kakaoKey", key.getText().toString().trim())
+                            .putString("itsKey", itsKey.getText().toString().trim())
                             .apply();
                     AlarmReceiver.schedule(getApplicationContext());
                     runOnUiThread(new Runnable() { public void run() {

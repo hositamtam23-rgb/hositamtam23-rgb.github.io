@@ -23,6 +23,7 @@ javac -source 8 -target 8 -bootclasspath "$JAR" -encoding UTF-8 -Xlint:-options 
 # off-device self-checks of the pure logic (needs android.jar for the classes that import android.*)
 java -cp build/classes:"$JAR" kr.commute.Outfit
 java -cp build/classes:"$JAR" kr.commute.AlarmReceiver
+java -cp build/classes:"$JAR" kr.commute.Briefing
 
 dalvik-exchange --dex --min-sdk-version=23 --output=build/classes.dex build/classes
 cp build/res.apk build/unsigned.apk
