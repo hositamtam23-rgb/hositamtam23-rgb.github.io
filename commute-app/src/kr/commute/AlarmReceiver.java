@@ -87,7 +87,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             } catch (Exception ignored) {
             }
         }
-        PendingIntent open = PendingIntent.getActivity(ctx, 0, new Intent(ctx, MainActivity.class),
+        PendingIntent open = PendingIntent.getActivity(ctx, 0, new Intent(ctx, MainActivity.class).putExtra("speak", true),
                 PendingIntent.FLAG_UPDATE_CURRENT | FLAG_IMMUTABLE);
         String first = text.contains("\n") ? text.substring(0, text.indexOf('\n')) : text;
         Notification n = b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)

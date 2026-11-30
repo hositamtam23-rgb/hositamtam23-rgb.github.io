@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
 import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
@@ -22,6 +23,9 @@ public class MainActivity extends Activity {
     private TextView result;
     private EditText from, to, time, key, itsKey;
     private CheckBox transit;
+    private TextToSpeech tts;
+    private boolean ttsReady;
+    private String pendingSpeech; // briefing that finished loading before the TTS engine was ready
 
     @Override
     protected void onCreate(Bundle state) {
@@ -42,6 +46,7 @@ public class MainActivity extends Activity {
 
         LinearLayout row = new LinearLayout(this);
         row.addView(button("새로고침", new View.OnClickListener() { public void onClick(View v) { refresh(); } }));
+        col.addView(button("🔊 읽어 주기", new View.OnClickListener() { public void onClick(View v) { speak(result.getText().toString()); } }));
         row.addView(button("길찾기 (카카오맵)", new View.OnClickListener() { public void onClick(View v) { openRoute(); } }));
         col.addView(row);
 
@@ -64,15 +69,41 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(col);
         setContentView(sv);
-        refresh();
+        tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
+            public void onInit(int status) {
+                if (status != TextToSpeech.SUCCESS) return;
+                tts.setLanguage(Locale.KOREAN);
+                ttsReady = true;
+                if (pendingSpeech != null) speak(pendingSpeech);
+            }
+        });
+        // opened by tapping the alarm: read the fresh briefing aloud
+        refresh(getIntent().getBooleanExtra("speak", false));
     }
 
-    private void refresh() {
+    @Override
+    protected void onDestroy() {
+        tts.shutdown();
+        super.onDestroy();
+    }
+
+    private void speak(String briefing) {
+        if (!ttsReady) { pendingSpeech = briefing; return; }
+        pendingSpeech = null;
+        tts.speak(Speech.speakable(briefing), TextToSpeech.QUEUE_FLUSH, null, "briefing");
+    }
+
+    private void refresh() { refresh(false); }
+
+    private void refresh(final boolean thenSpeak) {
         result.setText("불러오는 중…");
         new Thread(new Runnable() {
             public void run() {
                 final String text = Briefing.build(MainActivity.this);
-                runOnUiThread(new Runnable() { public void run() { result.setText(text); } });
+                runOnUiThread(new Runnable() { public void run() {
+                    result.setText(text);
+                    if (thenSpeak) speak(text);
+                } });
             }
         }).start();
     }

@@ -24,6 +24,7 @@ javac -source 8 -target 8 -bootclasspath "$JAR" -encoding UTF-8 -Xlint:-options 
 java -cp build/classes:"$JAR" kr.commute.Outfit
 java -cp build/classes:"$JAR" kr.commute.AlarmReceiver
 java -cp build/classes:"$JAR" kr.commute.Briefing
+java -cp build/classes:"$JAR" kr.commute.Speech >/dev/null
 
 dalvik-exchange --dex --min-sdk-version=23 --output=build/classes.dex build/classes
 cp build/res.apk build/unsigned.apk
